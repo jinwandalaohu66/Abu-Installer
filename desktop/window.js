@@ -83,20 +83,23 @@ function send(command){
     }tick();
   }
 }
-el('copy').onclick=async()=>{
-  const copy=el('copy'),value=el('log').textContent;
+async function copyField(copy,field){
+  const value=field.textContent;
   try{
     if(!navigator.clipboard?.writeText)throw Error();
     await navigator.clipboard.writeText(value);copy.textContent='已复制';
   }catch{
-    const sel=window.getSelection();sel.selectAllChildren(el('log'));
+    const sel=window.getSelection();sel.selectAllChildren(field);
     let copied=false;try{copied=document.execCommand('copy')}catch{}
     copy.textContent=copied?'已复制':'请手动复制';
     if(copied)sel.removeAllRanges();
   }
-};
+}
+el('copy').onclick=()=>copyField(el('copy'),el('log'));
+el('copy-qq').onclick=()=>copyField(el('copy-qq'),el('qq'));
 el('primary').onclick=()=>{if(action)send(action)};
 el('contact').onclick=()=>{
+  el('copy-qq').textContent='复制 QQ 号';
   el('mail').hidden=!el('mail').hidden;
   el('contact').setAttribute('aria-expanded',String(!el('mail').hidden));
 };

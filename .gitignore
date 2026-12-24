@@ -1,5 +1,6 @@
 /output/
 /.playwright-cli/
+/.wrangler/
 .DS_Store
 *.p12
 *.key

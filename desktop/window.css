@@ -3,7 +3,7 @@ header{padding:15px 22px;display:flex;align-items:center;gap:7px;font-weight:660
 main{max-width:440px;margin:auto;padding:25px 28px 10px;text-align:center}
 .app{position:relative;display:grid;place-items:center;margin:auto;width:75px;height:75px;border-radius:22px;border:1px solid var(--line);box-shadow:0 6px 12px #20100008}
 .app img{display:block;border-radius:20px}.app svg{position:absolute;right:-15px;top:-10px;width:32px}
-#mail{font-size:12px;padding:6px 0 12px;user-select:text;-webkit-user-select:text}#write{color:#a4481e;user-select:text;-webkit-user-select:text}
+#mail{font-size:12px;padding:6px 0 12px;user-select:text;-webkit-user-select:text}#mail button{color:#a4481e;user-select:text;-webkit-user-select:text;min-height:30px;white-space:nowrap}#qq{user-select:all;-webkit-user-select:all}
 h1{margin:17px 0 2px;font-size:26px;letter-spacing:-.04em;line-height:1.3}
 p{margin:0;color:var(--sub);line-height:1.65}section{margin:20px auto 12px;background:#f8f7f4;border-radius:19px;padding:14px 18px;text-align:left}
 .info,#activity>div,.lower{display:flex;align-items:center;justify-content:space-between;gap:8px}

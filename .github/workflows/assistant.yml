@@ -119,6 +119,7 @@ jobs:
           if-no-files-found: error
           path: |
             output/releases/Abu-*.zip
+            output/releases/Abu-*.zip.json
             output/releases/Abu-*.exe
             output/releases/Abu-*.exe.json
 

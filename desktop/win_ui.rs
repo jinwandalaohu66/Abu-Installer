@@ -27,6 +27,87 @@ const UPDATE: usize = 106;
 const EXIT: usize = 107;
 const HELP: usize = 108;
 const CONTACT: usize = 109;
+const QQ: &str = "1284313020";
+
+// Copy only the public number, and only when explicitly requested.
+unsafe fn copy_qq(owner: HWND) -> bool {
+    use windows_sys::Win32::System::{DataExchange::*, Memory::*};
+    const CF_UNICODETEXT: u32 = 13;
+    let s = wide(QQ);
+    let memory = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(s.as_slice()));
+    if memory.is_null() {
+        return false;
+    }
+    let dest = GlobalLock(memory) as *mut u16;
+    if !dest.is_null() {
+        std::ptr::copy_nonoverlapping(s.as_ptr(), dest, s.len());
+        GlobalUnlock(memory);
+        if OpenClipboard(owner) != 0 {
+            let ok = EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT, memory).is_null();
+            CloseClipboard();
+            if ok {
+                return true; // The clipboard now owns the allocation.
+            }
+        }
+    }
+    GlobalFree(memory);
+    false
+}
+
+unsafe fn contact(owner: HWND) {
+    let title = wide("联系阿布");
+    let heading = wide("安装遇到问题？");
+    let body = wide(&format!("QQ    {QQ}\n邮箱    abu@byabu.org\n\n请附上 Windows 版本和错误代码。不要发送密码、验证码或密钥。助手不会自动上传日志。"));
+    let qq = wide("复制 QQ 号");
+    let mail = wide("写邮件");
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: 101,
+            pszButtonText: qq.as_ptr(),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: 102,
+            pszButtonText: mail.as_ptr(),
+        },
+    ];
+    let options = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwCommonButtons: TDCBF_CLOSE_BUTTON,
+        pszWindowTitle: title.as_ptr(),
+        pszMainInstruction: heading.as_ptr(),
+        pszContent: body.as_ptr(),
+        pButtons: buttons.as_ptr(),
+        cButtons: buttons.len() as u32,
+        nDefaultButton: IDCLOSE,
+        ..Default::default()
+    };
+    let mut clicked = 0;
+    if TaskDialogIndirect(&options, &mut clicked, null_mut(), null_mut()) < 0 {
+        MessageBoxW(
+            owner,
+            body.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    } else if clicked == 101 {
+        let result = if copy_qq(owner) {
+            format!("已复制 QQ 号 {QQ}，可在 QQ 中搜索。")
+        } else {
+            format!("暂时无法复制，请在 QQ 中搜索 {QQ}。")
+        };
+        MessageBoxW(
+            owner,
+            wide(&result).as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    } else if clicked == 102 {
+        platform::browse("mailto:abu@byabu.org?subject=Abu%20Windows");
+    }
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -447,18 +528,7 @@ unsafe fn show() -> bool {
                 }
                 OFFICIAL => platform::browse(platform::OFFICIAL),
                 HELP => platform::browse("https://learn.chatgpt.com/docs/app"),
-                CONTACT => {
-                    let message = "安装遇到问题？请联系 abu@byabu.org。\n\n可附上 Windows 版本和错误代码，勿发送密码、验证码或密钥。助手不会自动发送日志。\n\n点“确定”打开邮件应用。";
-                    if MessageBoxW(
-                        w,
-                        wide(message).as_ptr(),
-                        wide("联系阿布").as_ptr(),
-                        MB_OKCANCEL | MB_ICONINFORMATION,
-                    ) == IDOK
-                    {
-                        platform::browse("mailto:abu@byabu.org?subject=Abu%20Windows");
-                    }
-                }
+                CONTACT => contact(w),
                 CREDIT => platform::browse("https://codexapp.agentsmirror.com/"),
                 UPDATE => {
                     if let Some(r) = release::repo() {
