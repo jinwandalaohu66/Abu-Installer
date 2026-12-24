@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data: 'self'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阿布 AI 助手</title>
+  <link rel="stylesheet" href="window.css">
+</head>
+<body>
+  <header><img src="../assets/abu-icon.png" width="33" height="33" alt="">阿布 AI 助手 <button id="update" hidden>助手有新版 ↗</button><span id="build"></span></header>
+  <main>
+    <div class="app"><img width="64" height="64" src="../assets/chatgpt.webp" alt="ChatGPT"><svg viewBox="0 0 40 40"><path d="m20 2 5 13 13 5-13 5-5 13-5-13-13-5 13-5Z" fill="#f3995f" stroke="currentColor" stroke-width="2"/></svg></div>
+    <h1 id="title">正在检查电脑</h1>
+    <p id="lead">识别操作系统与已安装的桌面应用</p>
+    <section aria-live="polite">
+      <div class="info"><span>电脑系统</span><b id="system">检测中</b></div>
+      <div class="info"><span>当前版本</span><b id="installed">正在查询</b></div>
+      <div class="info"><span>可用安装包</span><b id="latest">正在检查</b></div>
+      <div id="activity" hidden><div><span id="phase"></span><b id="count"></b></div><progress max="100" aria-label="安装进度"></progress></div>
+    </section>
+    <p id="hint" role="status"></p>
+    <button id="primary" disabled>正在检查…</button>
+    <div class="lower"><button id="retry">重新检查</button><button id="contact" aria-expanded="false" aria-controls="mail">联系阿布</button><button id="official">官方渠道 ↗</button></div>
+    <p id="mail" hidden>请附上出错步骤和错误代码，勿发送密码或密钥。<br><button id="write">abu@byabu.org ↗</button></p>
+    <details id="history">
+      <summary>安装日志</summary>
+      <div class="logbox"><button id="copy">复制日志</button><pre id="log" aria-live="polite"></pre></div>
+    </details>
+    <button id="scenario" hidden>模拟安装失败</button>
+    <div id="after" hidden>登录后，在 ChatGPT 的侧边栏选择 Codex。<button id="guide">使用说明 ↗</button></div>
+  </main>
+  <footer><span id="line"></span><br>安装包镜像由免费开源公益项目 codex-app-mirror<br>(<button id="credit">https://codexapp.agentsmirror.com</button>) 提供</footer>
+  <script src="window.js"></script>
+</body>
+</html>

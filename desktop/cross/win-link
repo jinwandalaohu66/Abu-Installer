@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+args=()
+for i in "$@"; do
+ case "$i" in
+ -lgcc*|-lmingw*|-lmsvcrt|-l:libpthread.a|-l:libgcc*|-Wl,-Bdynamic|-Wl,-Bstatic|-Wl,--dynamicbase|-Wl,--high-entropy-va|-Wl,--nxcompat|*/self-contained/crt2.o|*/self-contained/dllcrt2.o) ;;
+ *) args+=("$i") ;;
+ esac
+done
+exec "$ABU_TOOLS/zig-aarch64-macos-0.14.1/zig" cc -target x86_64-windows-gnu "${args[@]}" -lunwind

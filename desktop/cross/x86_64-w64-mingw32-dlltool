@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$ABU_TOOLS/zig-aarch64-macos-0.14.1/zig" dlltool "$@"

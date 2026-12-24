@@ -1,0 +1,57 @@
+[workspace]
+resolver = "2"
+members = ["vendor/crates/codex-archive", "vendor/crates/codex-win-engine", "vendor/crates/codex-mac-engine"]
+default-members = ["."]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+base64 = "0.23"
+libc = "0.2"
+log = "0.4"
+roxmltree = "0.21"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+windows-sys = "0.101.0"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[package]
+name = "abu-assistant"
+version = "0.3.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "Abu"
+path = "desktop/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+base64.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+codex-win-engine = { path = "vendor/crates/codex-win-engine" }
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tao = "0.34"
+wry = { version = "0.55", default-features = false, features = ["protocol"] }
+codex-mac-engine = { path = "vendor/crates/codex-mac-engine" }
+libc.workspace = true
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
+opt-level = "s"

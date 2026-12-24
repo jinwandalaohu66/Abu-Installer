@@ -1,0 +1,25 @@
+[package]
+name = "codex-mac-engine"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Pure-logic engine for planning Codex macOS updates from a Sparkle appcast (delta-aware)."
+
+[dependencies]
+roxmltree.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+ed25519-dalek = "3"
+base64.workspace = true
+log.workspace = true
+uuid.workspace = true
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Reads the macOS system proxy (SCDynamicStoreCopyProxies) for curl's "system"
+# proxy mode. Already in the app's tree through reqwest's system-proxy feature.
+system-configuration = "0.8"
+
+[[bin]]
+name = "mac_plan"
+path = "src/bin/mac_plan.rs"

@@ -1,0 +1,7 @@
+/output/
+/.playwright-cli/
+.DS_Store
+*.p12
+*.key
+*.pem
+.env*

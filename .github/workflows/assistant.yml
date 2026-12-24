@@ -1,0 +1,134 @@
+name: 阿布助手与上游兼容性
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        type: boolean
+        default: true
+        description: "仅验证 Windows x64，不安装目标应用"
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+concurrency:
+  group: abu-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/catalog.test.mjs
+      - run: node tests/upstream.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
+        with:
+          name: public-manifest
+          path: output/catalog/manifest.sample.json
+          retention-days: 1
+          if-no-files-found: error
+
+  build:
+    if: github.event_name != 'schedule'
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.windows_only && '[{"runner":"windows-latest","target":"x86_64-pc-windows-msvc"}]' || '[{"runner":"windows-latest","target":"x86_64-pc-windows-msvc"},{"runner":"windows-latest","target":"aarch64-pc-windows-msvc"},{"runner":"macos-latest","target":"aarch64-apple-darwin"},{"runner":"macos-latest","target":"x86_64-apple-darwin"}]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      PUBLIC_MIRROR: ${{ github.event.repository.private == false && github.repository == 'jinwandalaohu66/Abu-Installer' && vars.ABU_MIRROR_ENABLED != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-manifest
+          path: output/catalog
+      - name: Set build identity
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "ABU_RELEASE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
+          if [[ "$PUBLIC_MIRROR" == true ]]; then
+            echo "ABU_PUBLIC_REPO=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+          fi
+      - run: rustup target add "$TARGET"
+      - name: Check on the native runner
+        run: |
+          if [[ "$(rustc -vV | sed -n 's/^host: //p')" == "$TARGET" ]]; then
+            cargo test --locked --target "$TARGET"
+          fi
+      - run: cargo build --locked --release --target "$TARGET"
+      - run: node package.mjs "$TARGET"
+      - name: Check that the Windows GUI opens without installing anything
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $process = Start-Process .\output\releases\Abu-windows-x64.exe -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw 'Assistant exited prematurely' }
+              if ($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -like '*AI*') { break }
+            }
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -notlike '*AI*') { throw 'Assistant window did not open' }
+            Write-Output "Native window: $($process.MainWindowTitle)"
+          } finally {
+            if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(50000)) { $process.Kill(); throw 'Assistant did not close' } }
+          }
+          if ($process.ExitCode -ne 0) { throw 'Assistant returned a failure code' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.target }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            output/releases/Abu-*.zip
+            output/releases/Abu-*.exe
+
+  prepare:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - name: Assemble draft, leave signing and publication for review
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ../vendor/LICENSE Wangnov-LICENSE.txt
+          cp ../LICENSE LICENSE.txt
+          sha256sum Abu-windows-{x64,arm64}.exe Abu-mac-{arm64,x64}.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "阿布 AI 助手 $GITHUB_REF_NAME" --generate-notes Abu-*.exe Abu-*.zip *.txt
