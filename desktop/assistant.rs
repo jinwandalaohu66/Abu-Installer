@@ -188,7 +188,7 @@ fn info(send: &dyn Fn(Value)) -> Result<(Value, Option<Release>)> {
         json!({"log":current.as_ref().map(|v|format!("已安装版本 {v}")).unwrap_or_else(||"未检测到现有安装".into()), "installed":current}),
     );
     send(json!({"log":"正在核对发布清单与处理器架构"}));
-    let r = release::resolve()?;
+    let r = release::resolve(&|msg| send(json!({"log":msg})))?;
     send(json!({"channel":r.channel(),"log":r.channel()}));
     send(
         json!({"log":format!("可用版本 {} · {}",r.version,r.arch), "system":format!("{} · {}",platform::SYSTEM,r.arch),"latest":format!("{} · {} MB",r.version,(r.size+500000)/1000000)}),

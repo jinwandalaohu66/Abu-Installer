@@ -25,6 +25,12 @@ fn record(dst: &mut Vec<u8>, ty: u16, id: u16, body: &[u8]) {
     }
 }
 fn main() {
+    let snapshot = "output/catalog/bootstrap.json";
+    println!("cargo:rerun-if-changed={snapshot}");
+    let file = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("bootstrap.json");
+    let data = fs::read(snapshot).unwrap_or_default();
+    assert!(data.len() < 65536);
+    fs::write(file, data).unwrap();
     println!("cargo:rerun-if-changed=LICENSE");
     println!("cargo:rerun-if-changed=vendor/LICENSE");
     println!("cargo:rerun-if-changed=assets/abu-icon.png");

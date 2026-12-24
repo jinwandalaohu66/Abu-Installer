@@ -32,7 +32,9 @@ jobs:
         if: github.event_name != 'schedule'
         with:
           name: public-manifest
-          path: output/catalog/manifest.sample.json
+          path: |
+            output/catalog/manifest.sample.json
+            output/catalog/bootstrap.json
           retention-days: 1
           if-no-files-found: error
 
@@ -97,6 +99,16 @@ jobs:
             if (!$process.HasExited) { $null = $process.CloseMainWindow(); if (!$process.WaitForExit(50000)) { $process.Kill(); throw 'Assistant did not close' } }
           }
           if ($process.ExitCode -ne 0) { throw 'Assistant returned a failure code' }
+          if ($env:PUBLIC_MIRROR -eq 'true') {
+            $report = Get-Content -LiteralPath "$env:LOCALAPPDATA\AbuAI\Cache\mirror.json" -Raw | ConvertFrom-Json
+            if ($report.reason) {
+              Write-Warning "Mirror status: $($report.reason)"
+            } elseif ($report.data.sources.windows.architectures.x64.downloadable -eq $true) {
+              Write-Output "Mirror status: Windows x64 manifest OK, size $($report.data.sources.windows.architectures.x64.contentLength)"
+            } else {
+              Write-Warning 'Mirror status: no usable Windows x64 metadata'
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.target }}
@@ -105,6 +117,7 @@ jobs:
           path: |
             output/releases/Abu-*.zip
             output/releases/Abu-*.exe
+            output/releases/Abu-*.exe.json
 
   prepare:
     if: github.event_name == 'push' && github.ref_type == 'tag'

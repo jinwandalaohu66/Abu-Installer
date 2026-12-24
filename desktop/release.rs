@@ -18,6 +18,16 @@ const GITHUB: &str =
 const MIRROR: &str = "https://codexapp.agentsmirror.com/latest/";
 pub const UNAVAILABLE: &str = "暂时无法获取可信版本。请检查网络，或使用下方官方渠道。";
 const TTL: u64 = 30 * 60;
+const BOOTSTRAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bootstrap.json"));
+const EXPIRED: &str = "备用清单已过期，请稍后重试或使用官方入口。";
+const COOLING: &str = "上次请求未完成，30 分钟内不重复请求。";
+const FORBIDDEN: &str = "HTTP 403 · 该线路拒绝了请求，已停止访问。";
+const LIMITED: &str = "HTTP 429 · 该线路正在限流，已停止访问。";
+const TIMEOUT: &str = "线路连接超时。";
+const UNREACHABLE: &str = "无法解析或连接下载服务器。";
+const DECODE: &str = "服务器未返回有效的 JSON 清单。";
+const SERVER: &str = "服务器暂不可用。";
+const TLS: &str = "未能建立可信的 HTTPS 连接。";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -73,13 +83,42 @@ pub fn curl() -> Command {
 }
 fn read(url: &str) -> Result<Value> {
     let output = curl()
-        .args(["--max-time", "20", "--max-filesize", "2097152", url])
+        .args([
+            "--max-time",
+            "20",
+            "--max-filesize",
+            "2097152",
+            "-w",
+            "\n%{http_code}",
+            url,
+        ])
         .output()
         .map_err(|_| UNAVAILABLE)?;
-    if !output.status.success() || output.stdout.len() > 2097152 {
+    decode(&output.stdout, output.status.code())
+}
+fn decode(response: &[u8], code: Option<i32>) -> Result<Value> {
+    let Some(at) = response.iter().rposition(|c| *c == b'\n') else {
         return Err(UNAVAILABLE);
+    };
+    match &response[at + 1..] {
+        b"403" => return Err(FORBIDDEN),
+        b"429" => return Err(LIMITED),
+        v if v.starts_with(b"5") => return Err(SERVER),
+        b"200" if code == Some(0) && at <= 2097152 => {}
+        _ => {
+            return Err(match code {
+                Some(28) => TIMEOUT,
+                Some(6 | 7) => UNREACHABLE,
+                Some(35 | 51 | 60) => TLS,
+                _ => UNAVAILABLE,
+            })
+        }
     }
-    serde_json::from_slice(&output.stdout).map_err(|_| UNAVAILABLE)
+    let m: Value = serde_json::from_slice(&response[..at]).map_err(|_| DECODE)?;
+    if !m.is_object() {
+        return Err(DECODE);
+    }
+    Ok(m)
 }
 pub fn now() -> u64 {
     SystemTime::now()
@@ -135,13 +174,31 @@ fn cached(dir: &Path, name: &str, url: &str) -> Result<Value> {
                 return if m["data"].is_object() {
                     Ok(m["data"].clone())
                 } else {
-                    Err("上次版本请求失败。请在上次检查 30 分钟后再试，或使用官方入口。")
+                    let known = [
+                        FORBIDDEN,
+                        LIMITED,
+                        TIMEOUT,
+                        UNREACHABLE,
+                        DECODE,
+                        SERVER,
+                        TLS,
+                    ];
+                    Err(known
+                        .into_iter()
+                        .find(|v| m["reason"] == *v)
+                        .unwrap_or(COOLING))
                 };
             }
         }
     }
     fs::write(&path, json!({"time":t,"url":url}).to_string()).map_err(|_| UNAVAILABLE)?;
-    let m = read(url)?;
+    let m = read(url).map_err(|reason| {
+        let _ = fs::write(
+            &path,
+            json!({"time":t,"url":url,"reason":reason}).to_string(),
+        );
+        reason
+    })?;
     fs::write(path, json!({"time":t,"url":url,"data":m}).to_string()).map_err(|_| UNAVAILABLE)?;
     Ok(m)
 }
@@ -157,14 +214,33 @@ pub fn new_helper() -> bool {
     };
     m["prerelease"] == false && m["draft"] == false && m["tag_name"].as_str().is_some_and(is_update)
 }
-pub fn resolve() -> Result<Release> {
+fn bootstrap(bytes: &[u8], time: u64) -> Result<Release> {
+    let m: Value = serde_json::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
+    let checked = m["checked"].as_u64().ok_or(EXPIRED)?;
+    if checked > time || time - checked >= 7 * 86400 {
+        return Err(EXPIRED);
+    }
+    parse(&m, false)
+}
+pub fn resolve(log: &dyn Fn(String)) -> Result<Release> {
     let dir = cache_dir()?;
     choose(repo().is_some(), |live| {
         if live {
-            let m = cached(&dir, "mirror.json", &format!("{MIRROR}manifest"))?;
-            parse(&m, !cooling_down(&dir))
+            cached(&dir, "mirror.json", &format!("{MIRROR}manifest"))
+                .and_then(|m| parse(&m, !cooling_down(&dir)))
+                .inspect_err(|reason| log(format!("公益清单 · {reason} 正在检查备用来源。")))
         } else {
-            parse(&cached(&dir, "github.json", GITHUB)?, false)
+            cached(&dir, "github.json", GITHUB)
+                .and_then(|m| parse(&m, false))
+                .or_else(|reason| {
+                    log(format!("备用在线清单 · {reason}"));
+                    let release = bootstrap(BOOTSTRAP, now())?;
+                    log(
+                        "使用七天内校验过的随包清单，可能不是最新版本。仍将核对文件和系统签名。"
+                            .into(),
+                    );
+                    Ok(release)
+                })
         }
     })
 }
@@ -303,6 +379,26 @@ pub fn parse(m: &Value, live: bool) -> Result<Release> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_is_redacted_and_errors_are_distinguishable() {
+        assert_eq!(decode(b"\n403", Some(22)), Err(FORBIDDEN));
+        assert_eq!(decode(b"\n429", Some(22)), Err(LIMITED));
+        assert_eq!(decode(b"\n502", Some(22)), Err(SERVER));
+        assert_eq!(decode(b"\n000", Some(28)), Err(TIMEOUT));
+        assert_eq!(decode(b"<html>\n200", Some(0)), Err(DECODE));
+        assert_eq!(decode(b"{\"n\":1}\n200", Some(0)), Ok(json!({"n":1})));
+    }
+    #[test]
+    fn bounded_snapshot_never_retries_a_failed_route() {
+        if BOOTSTRAP.is_empty() {
+            return;
+        }
+        let m: Value = serde_json::from_slice(BOOTSTRAP).unwrap();
+        let time = m["checked"].as_u64().unwrap();
+        assert!(!bootstrap(BOOTSTRAP, time + 3600).unwrap().mirrored());
+        assert!(bootstrap(BOOTSTRAP, time - 1).is_err());
+        assert!(bootstrap(BOOTSTRAP, time + 7 * 86400).is_err());
+    }
     #[test]
     fn mirror_first_without_github_dependency() {
         let mut calls = vec![];
