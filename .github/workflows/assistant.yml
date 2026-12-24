@@ -109,6 +109,9 @@ jobs:
               Write-Warning 'Mirror status: no usable Windows x64 metadata'
             }
           }
+      - name: Verify preflight, package size and a 4 KiB Windows MSIX range
+        if: matrix.target == 'x86_64-pc-windows-msvc' && env.PUBLIC_MIRROR == 'true' && github.event_name == 'workflow_dispatch'
+        run: cargo test --locked --target "$TARGET" -- --ignored --exact assistant::tests::windows_line --nocapture
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.target }}

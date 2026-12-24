@@ -158,15 +158,26 @@ pub fn cache_dir() -> Result<PathBuf> {
 fn recent(t: u64, stamp: u64) -> bool {
     stamp > 0 && t >= stamp && t - stamp < TTL
 }
+// Windows LockFileEx cannot lock a handle opened for append only.
+pub fn exclusive(path: &Path, open_error: &'static str, locked: &'static str) -> Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|_| open_error)?;
+    file.try_lock().map_err(|_| locked)?;
+    Ok(file)
+}
 fn cached(dir: &Path, name: &str, url: &str) -> Result<Value> {
     // A per-feed lock and timestamp also throttle repeated launches and failed requests.
     let path = dir.join(name);
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path.with_extension("lock"))
-        .map_err(|_| UNAVAILABLE)?;
-    lock.try_lock().map_err(|_| UNAVAILABLE)?;
+    let _lock = exclusive(
+        &path.with_extension("lock"),
+        crate::DISK,
+        "另一个助手正在检查版本。",
+    )?;
     let t = now();
     if let Ok(old) = fs::read(&path) {
         if let Ok(m) = serde_json::from_slice::<Value>(&old) {
@@ -379,6 +390,16 @@ pub fn parse(m: &Value, live: bool) -> Result<Release> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_compatible_lock_rejects_a_second_writer_then_reopens() {
+        let path =
+            PathBuf::from("output/target").join(format!("lock-{}.test", uuid::Uuid::new_v4()));
+        let first = exclusive(&path, "open", "busy").unwrap();
+        assert_eq!(exclusive(&path, "open", "busy").unwrap_err(), "busy");
+        drop(first);
+        drop(exclusive(&path, "open", "busy").unwrap());
+        fs::remove_file(path).unwrap();
+    }
     #[test]
     fn status_is_redacted_and_errors_are_distinguishable() {
         assert_eq!(decode(b"\n403", Some(22)), Err(FORBIDDEN));

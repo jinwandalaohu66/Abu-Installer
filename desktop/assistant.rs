@@ -40,12 +40,7 @@ struct Job {
 impl Job {
     fn new(r: &Release) -> Result<Self> {
         let base = release::cache_dir()?;
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(base.join("install.lock"))
-            .map_err(|_| DISK)?;
-        lock.try_lock().map_err(|_| LOCKED)?;
+        let lock = release::exclusive(&base.join("install.lock"), DISK, LOCKED)?;
         platform::room(&base, r.size)?;
         Ok(Self {
             dir: Workspace::new(&base)?,
@@ -327,6 +322,56 @@ pub(crate) fn worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "manual CI, uses existing per-user cache and a single bounded range, never installs"]
+    fn windows_line() {
+        let emit = |v: Value| {
+            if let Some(line) = v["log"].as_str() {
+                println!("Preflight: {line}")
+            }
+        };
+        let (state, plan) = info(&emit).expect("Windows preflight failed");
+        assert_eq!(state["state"], "ready");
+        let r = plan.expect("No package available");
+        let _lock = release::exclusive(
+            &release::cache_dir().unwrap().join("install.lock"),
+            DISK,
+            LOCKED,
+        )
+        .unwrap();
+        println!("Windows ready: {} {} {} bytes", r.version, r.arch, r.size);
+        assert!(r.mirrored(), "Source was unavailable, fallback selected");
+        let out = release::curl()
+            .args([
+                "--max-time",
+                "25",
+                "--range",
+                "0-4095",
+                "--max-filesize",
+                "4096",
+                "--dump-header",
+                "-",
+                &r.url,
+            ])
+            .output()
+            .unwrap();
+        // Do not print headers, which may contain a temporary signed redirect.
+        let body = out
+            .stdout
+            .len()
+            .checked_sub(4096)
+            .expect("No partial response");
+        let head = String::from_utf8_lossy(&out.stdout[..body]).to_ascii_lowercase();
+        assert!(out.status.success(), "Download failed");
+        assert!(
+            head.lines()
+                .any(|s| s.trim() == format!("content-range: bytes 0-4095/{}", r.size)),
+            "Unexpected package length"
+        );
+        assert_eq!(&out.stdout[body..body + 4], b"PK\x03\x04");
+        println!("Windows MSIX: range and content length verified, no install");
+    }
     #[test]
     fn one_fallback_only_for_unavailable_mirror() {
         assert!(failover(true, ROUTE));
